@@ -1,0 +1,26 @@
+# Makes a fresh table of tidal currents each day and keeps only the newest on the "currents" branch. The source is updated by noon UTC, often by mid-morning
+name: currents
+on:
+  schedule: [{cron: '41 8,10,12,15 * * *'}]
+  workflow_dispatch:
+permissions: {contents: write}
+concurrency: currents
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install -q copernicusmarine==2.5.3
+      - run: python3 -W ignore currents.py out/currents.json
+        env:
+          COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
+          COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
+      - if: hashFiles('out/currents.json') != ''
+        run: |
+          cp CURRENTS-LICENCE.md out/README.md && cd out && git init -q -b currents && git add . && git -c user.name=forecast -c user.email=actions@users.noreply.github.com commit -qm "Currents $(date -u +%FT%H:%MZ)"
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" push -qf "https://github.com/$GITHUB_REPOSITORY" currents
+        env: {GITHUB_TOKEN: "${{ github.token }}"}
