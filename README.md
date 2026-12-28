@@ -1,1 +1,7 @@
-# shoremap-forecast
+# Forecast table for places on the Dorset coast
+
+`forecast.json` on the `data` branch is free to reuse under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+British Crown copyright, the Met Office, licensed under CC BY-SA 4.0. Changed: values were picked out for each place, and the sky, feels-like temperature and mph were worked out from them. The Met Office does not endorse this table.
+
+Experimental. Wave figures are for the open water nearest each place, so sheltered bays can be much calmer. Do not use it for navigation or to decide whether it is safe to go in the water.
