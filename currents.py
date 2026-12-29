@@ -5,7 +5,7 @@ import base64, datetime as dt, json, logging, os, sys
 from pathlib import Path
 import numpy as np
 
-PRODUCT, DATASET = 'NWSHELF_ANALYSISFORECAST_PHY_004_013', 'cmems_mod_nws_phycur_anfc_1.5km-2D_PT1H-i'
+PRODUCT, DATASET = 'NWSHELF_ANALYSISFORECAST_PHY_004_013', 'cmems_mod_nws_phy-cur_anfc_1.5km-2D_PT1H-i'
 WEST, EAST, SOUTH, NORTH = -3.05, -1.60, 50.40, 50.82  # Lyme Regis to Highcliffe, and one reading further out
 CREDIT = 'Generated using E.U. Copernicus Marine Service Information; https://doi.org/10.48670/moi-00054'
 
