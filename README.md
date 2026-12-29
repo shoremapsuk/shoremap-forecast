@@ -7,3 +7,5 @@ British Crown copyright, the Met Office, licensed under CC BY-SA 4.0. Changed: v
 Experimental. Wave figures are for the open water nearest each place, so sheltered bays can be much calmer. Do not use it for navigation or to decide whether it is safe to go in the water.
 
 Tidal currents are made by a second job and have their own terms: see [CURRENTS-LICENCE.md](CURRENTS-LICENCE.md).
+
+`wind.json` on the `wind` branch is the forecast wind over the Dorset coast, sea and land, under the same licence and credit. Changed: cut to this coast, blended onto an even grid and rounded.

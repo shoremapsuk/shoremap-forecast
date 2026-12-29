@@ -1,0 +1,105 @@
+"""Makes wind.json: the forecast wind over the Dorset coast, sea and land, for the moving wind map.
+Run: pip install h5py numpy ; python3 wind.py out/wind.json     No account or key needed.
+
+Source: the Met Office's free UK 2 km model, 10 m above the ground. Three runs are laid over each other: the newest long run (03:00 or 15:00, 3-hourly to 5 days), the newest full run (about 2 days, hourly) and the newest hourly run (the next 12 hours).
+The readings are blended onto an even latitude and longitude grid, stored as the wind's east and north parts, plus the gusts.
+British Crown copyright, the Met Office, CC BY-SA 4.0. The table made here is under the same licence."""
+import base64, concurrent.futures as cf, datetime as dt, io, json, math, os, re, sys, time
+from pathlib import Path
+import h5py, numpy as np
+from pick import AIR, HDF, get, ls
+
+WEST, EAST, SOUTH, NORTH = -3.36, -1.13, 50.28, 50.86  # Sidmouth to the Isle of Wight, with room to spare
+DLAT, DLON = 0.018, 0.028  # about 2 km, the same as the model
+LAT = np.arange(SOUTH, NORTH, DLAT); LON = np.arange(WEST, EAST, DLON)
+VARS = {'speed': 'wind_speed_at_10m', 'gust': 'wind_gust_at_10m', 'dir': 'wind_direction_at_10m'}
+STEP = .3  # metres a second for one unit: speeds up to 38 m/s (74 knots) each way, gusts up to 76 m/s
+NOW = dt.datetime.now(dt.timezone.utc)
+
+
+def files(run, need):
+    """{(variable, hours ahead): file} for the whole hours of one run, or None if the hours in need haven't all arrived."""
+    out = {}
+    for k in ls(AIR, f'uk-deterministic-2km/{run:%Y%m%dT%H%MZ}/'):
+        m = re.search(r'-PT(\d+)H00M-(.+)\.nc$', k)
+        for v, name in VARS.items():
+            if m and m[2] == name:
+                out[v, int(m[1])] = k
+    return {(v, h): out[v, h] for v in VARS for h in need} if all((v, h) in out for v in VARS for h in need) else None
+
+
+def newest(hours, need):
+    for k in range(2, 40):
+        r = NOW.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=k)
+        if r.hour in hours:
+            f = files(r, need)
+            if f:
+                return r, f
+    sys.exit('No finished run found, so the last good table stays.')
+
+
+def project(lat, lon):
+    R, p0, l0 = 6371229, math.radians(54.9), math.radians(-2.5)
+    y, x = np.radians(lat), np.radians(lon) - l0
+    c = np.sqrt(2 / (1 + math.sin(p0) * np.sin(y) + math.cos(p0) * np.cos(y) * np.cos(x)))
+    return R * c * np.cos(y) * np.sin(x), R * c * (math.cos(p0) * np.sin(y) - math.sin(p0) * np.cos(y) * np.cos(x))
+
+
+def cut(key):
+    """The time of a file and its readings round our area, still on the model's own grid."""
+    d = get(AIR + key)
+    with HDF, h5py.File(io.BytesIO(d)) as f:
+        g = f['lambert_azimuthal_equal_area'].attrs
+        assert abs(float(np.ravel(g['latitude_of_projection_origin'])[0]) - 54.9) < 1e-6 and abs(float(np.ravel(g['longitude_of_projection_origin'])[0]) + 2.5) < 1e-6, 'the map grid has changed'
+        X, Y = f['projection_x_coordinate'][:].astype(float), f['projection_y_coordinate'][:].astype(float)
+        px, py = project(*np.meshgrid(LAT, LON, indexing='ij'))
+        x, y = (px - X[0]) / (X[1] - X[0]), (py - Y[0]) / (Y[1] - Y[0])
+        j0, j1, i0, i1 = int(y.min()), int(y.max()) + 2, int(x.min()), int(x.max()) + 2
+        assert j0 >= 0 and i0 >= 0 and j1 <= len(Y) and i1 <= len(X), 'the area runs off the model grid'
+        v = next(o for n, o in f.items() if o.ndim == 2 and 'bnds' not in n)
+        a = v[j0:j1, i0:i1].astype(float)
+        assert np.isfinite(a).all() and np.abs(a).max() < 1e4, 'a reading is missing in ' + key
+        return int(f['time'][()]), a, x - i0, y - j0
+
+
+def blend(a, x, y):
+    i, j = np.floor(x).astype(int), np.floor(y).astype(int); p, q = x - i, y - j
+    return (a[j, i] * (1 - p) + a[j, i + 1] * p) * (1 - q) + (a[j + 1, i] * (1 - p) + a[j + 1, i + 1] * p) * q
+
+
+def table(pool):
+    near = [*range(13)]
+    runs = [newest((3, 15), [*range(55), *range(57, 121, 3)]), newest(range(0, 24, 3), [*range(55)]), newest(range(24), near)]
+    want = {}
+    for r, f in runs:  # each newer or finer run is written over the one before, but never an older run over a newer one
+        for (v, h), k in f.items():
+            t = int(r.timestamp()) + h * 3600
+            if t not in want or v not in want[t] or r >= want[t][v][0]:
+                want.setdefault(t, {})[v] = (r, k)
+    first = int(NOW.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()) - 3600  # from midnight, British Summer Time included
+    T = sorted(t for t in want if t >= first)
+    got = dict(zip([(t, v) for t in T for v in VARS], pool.map(lambda q: cut(want[q[0]][q[1]][1]), [(t, v) for t in T for v in VARS])))
+    U, V, G = [], [], []
+    for t in T:
+        (ts, s, x, y), (tg, g, _, _), (td, d, _, _) = got[t, 'speed'], got[t, 'gust'], got[t, 'dir']
+        assert ts == tg == td == t, 'a file is for a different time'
+        a = np.radians(d)  # the direction it blows from
+        U.append(blend(-s * np.sin(a), x, y)); V.append(blend(-s * np.cos(a), x, y)); G.append(blend(g, x, y))
+    U, V, G = map(np.array, (U, V, G)); top = np.hypot(U, V).max()
+    for ok, why in [(T[0] <= NOW.timestamp() <= T[-1] - 3 * 86400, 'covers too few days'), (runs[1][0] > NOW - dt.timedelta(hours=15), 'the newest run is old'),
+                    (1 < top < 60, f'fastest is {top:.0f} m/s'), (np.abs(np.diff(T)).max() <= 3 * 3600, 'there is a gap in the times'), (G.max() < 80 and G.min() >= 0, 'a gust is not possible')]:
+        if not ok:
+            sys.exit(f'The wind does not look right ({why}), so the last good table stays.')
+    signed = lambda a: base64.b64encode(np.clip(np.round(a / STEP), -127, 127).astype('i1').tobytes()).decode()
+    print(f'{len(T)} times to {(T[-1] - NOW.timestamp()) / 86400:.1f} days, {len(LON)} x {len(LAT)} readings, fastest {top * 1.94384:.0f} knots, runs', *(f'{r:%d %H:%M}' for r, _ in runs))
+    return {'credit': 'British Crown copyright, the Met Office, licensed under CC BY-SA 4.0', 'licence': 'https://creativecommons.org/licenses/by-sa/4.0/',
+            'changed': 'Cut to the Dorset coast, blended onto an even grid and rounded', 'status': 'Experimental. Not for navigation or safety decisions.', 'made': int(NOW.timestamp()), 'run': int(runs[2][0].timestamp()),
+            't': T, 'lat0': SOUTH, 'lon0': WEST, 'dlat': DLAT, 'dlon': DLON, 'nx': len(LON), 'ny': len(LAT), 'scale': STEP,
+            'u': signed(U), 'v': signed(V), 'gust': base64.b64encode(np.clip(np.round(G / STEP), 0, 255).astype('u1').tobytes()).decode()}
+
+
+if __name__ == '__main__':
+    t0 = time.time(); out = Path(sys.argv[1]); out.parent.mkdir(parents=True, exist_ok=True)
+    with cf.ThreadPoolExecutor(16) as pool:
+        out.write_text(json.dumps(table(pool), separators=(',', ':')))
+    print(out.stat().st_size // 1024, 'KB', round(time.time() - t0), 's')

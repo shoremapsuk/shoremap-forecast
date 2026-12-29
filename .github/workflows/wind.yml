@@ -1,0 +1,21 @@
+# Makes a fresh table of the wind forecast 8 times a day, soon after each Met Office run arrives, and keeps only the newest on the "wind" branch
+name: wind
+on:
+  schedule: [{cron: '37 1,4,7,10,13,16,19,22 * * *'}]
+  workflow_dispatch:
+  push: {branches: [main], paths: [wind.py, .github/workflows/wind.yml]}
+permissions: {contents: write}
+concurrency: wind
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: pip install -q h5py numpy
+      - run: python3 -W ignore wind.py out/wind.json
+      - run: |
+          cp README.md out/ && cd out && git init -q -b wind && git add . && git -c user.name=forecast -c user.email=actions@users.noreply.github.com commit -qm "Wind $(date -u +%FT%H:%MZ)"
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" push -qf "https://github.com/$GITHUB_REPOSITORY" wind
+        env: {GITHUB_TOKEN: "${{ github.token }}"}
