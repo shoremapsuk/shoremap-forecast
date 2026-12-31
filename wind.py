@@ -1,8 +1,9 @@
-"""Makes wind.json: the forecast wind over the Dorset coast, sea and land, for the moving wind map.
+"""Makes wind.json: the forecast wind and rain over the Dorset coast, sea and land, for the wind map, wind shelter and rain map.
 Run: pip install h5py numpy ; python3 wind.py out/wind.json     No account or key needed.
 
 Source: the Met Office's free UK 2 km model, 10 m above the ground. Three runs are laid over each other: the newest long run (03:00 or 15:00, 3-hourly to 5 days), the newest full run (about 2 days, hourly) and the newest hourly run (the next 12 hours).
 The readings are blended onto an even latitude and longitude grid, stored as the wind's east and north parts, plus the gusts.
+Rain is how hard it falls at that moment, snow and hail included as water: every 15 minutes from 3 hours ago to 36 hours ahead, then hourly, then 3-hourly.
 British Crown copyright, the Met Office, CC BY-SA 4.0. The table made here is under the same licence."""
 import base64, concurrent.futures as cf, datetime as dt, io, json, math, os, re, sys, time
 from pathlib import Path
@@ -14,6 +15,7 @@ DLAT, DLON = 0.018, 0.028  # about 2 km, the same as the model
 LAT = np.arange(SOUTH, NORTH, DLAT); LON = np.arange(WEST, EAST, DLON)
 VARS = {'speed': 'wind_speed_at_10m', 'gust': 'wind_gust_at_10m', 'dir': 'wind_direction_at_10m'}
 STEP = .3  # metres a second for one unit: speeds up to 38 m/s (74 knots) each way, gusts up to 76 m/s
+WET = 20  # rain is stored as 20 x log2(1 + 10 x mm an hour), so light rain keeps its detail: 0 is dry, 20 is 0.1, 69 is 1, 133 is 10 mm an hour
 NOW = dt.datetime.now(dt.timezone.utc)
 
 
@@ -67,6 +69,26 @@ def blend(a, x, y):
     return (a[j, i] * (1 - p) + a[j, i + 1] * p) * (1 - q) + (a[j + 1, i] * (1 - p) + a[j + 1, i + 1] * p) * q
 
 
+def rain(pool, runs, x, y, T):
+    """The rain on the same grid, with times of its own. {time: (run, file)}, newest run wins, as for the wind."""
+    want, now = {}, NOW.timestamp()
+    for r, _ in runs:
+        for k in ls(AIR, f'uk-deterministic-2km/{r:%Y%m%dT%H%MZ}/'):
+            m = re.search(r'-PT(\d+)H(\d\d)M-precipitation_rate\.nc$', k)
+            if not m:
+                continue
+            t = int(r.timestamp()) + int(m[1]) * 3600 + int(m[2]) * 60
+            if T[0] <= t <= T[-1] and (t in T or now - 3 * 3600 <= t <= now + 36 * 3600) and (t not in want or r >= want[t][0]):
+                want[t] = (r, k)
+    R = sorted(want); got = list(pool.map(lambda t: cut(want[t][1]), R))
+    assert all(g[0] == t for g, t in zip(got, R)), 'a rain file is for a different time'
+    assert R and R[0] <= now and R[-1] >= T[-1] and np.diff(R).max() <= 3 * 3600, 'rain is missing'
+    a = np.array([np.maximum(blend(g[1], x, y), 0) for g in got]) * 3.6e6  # metres a second to mm an hour
+    assert a.max() < 400, 'more rain than is possible'
+    print(f'rain: {len(R)} times, {100 * (a >= .1).mean():.0f}% wet, hardest {a.max():.1f} mm an hour')
+    return {'t': R, 'scale': WET, 'r': base64.b64encode(np.clip(np.round(WET * np.log2(1 + 10 * a)), 0, 255).astype('u1').tobytes()).decode()}
+
+
 def table(pool):
     near = [*range(13)]
     runs = [newest((3, 15), [*range(55), *range(57, 121, 3)]), newest(range(0, 24, 3), [*range(55)]), newest(range(24), near)]
@@ -90,12 +112,17 @@ def table(pool):
                     (1 < top < 60, f'fastest is {top:.0f} m/s'), (np.abs(np.diff(T)).max() <= 3 * 3600, 'there is a gap in the times'), (G.max() < 80 and G.min() >= 0, 'a gust is not possible')]:
         if not ok:
             sys.exit(f'The wind does not look right ({why}), so the last good table stays.')
+    wet = None
+    try:
+        wet = rain(pool, runs, *got[T[0], 'speed'][2:], T)
+    except Exception as e:  # the wind still goes out, and the map says there's no rain forecast
+        print('::warning::No rain this time:', e)
     signed = lambda a: base64.b64encode(np.clip(np.round(a / STEP), -127, 127).astype('i1').tobytes()).decode()
     print(f'{len(T)} times to {(T[-1] - NOW.timestamp()) / 86400:.1f} days, {len(LON)} x {len(LAT)} readings, fastest {top * 1.94384:.0f} knots, runs', *(f'{r:%d %H:%M}' for r, _ in runs))
     return {'credit': 'British Crown copyright, the Met Office, licensed under CC BY-SA 4.0', 'licence': 'https://creativecommons.org/licenses/by-sa/4.0/',
             'changed': 'Cut to the Dorset coast, blended onto an even grid and rounded', 'status': 'Experimental. Not for navigation or safety decisions.', 'made': int(NOW.timestamp()), 'run': int(runs[2][0].timestamp()),
             't': T, 'lat0': SOUTH, 'lon0': WEST, 'dlat': DLAT, 'dlon': DLON, 'nx': len(LON), 'ny': len(LAT), 'scale': STEP,
-            'u': signed(U), 'v': signed(V), 'gust': base64.b64encode(np.clip(np.round(G / STEP), 0, 255).astype('u1').tobytes()).decode()}
+            'u': signed(U), 'v': signed(V), 'gust': base64.b64encode(np.clip(np.round(G / STEP), 0, 255).astype('u1').tobytes()).decode(), **({'rain': wet} if wet else {})}
 
 
 if __name__ == '__main__':
