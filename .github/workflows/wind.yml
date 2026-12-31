@@ -3,7 +3,7 @@ name: wind
 on:
   schedule: [{cron: '37 1,4,7,10,13,16,19,22 * * *'}]
   workflow_dispatch:
-  push: {branches: [main], paths: [wind.py, .github/workflows/wind.yml]}
+  push: {branches: [main], paths: [wind.py, parts.py, parts.json, .github/workflows/wind.yml]}
 permissions: {contents: write}
 concurrency: wind
 jobs:

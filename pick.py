@@ -6,6 +6,7 @@ Sea: wave height, direction and period, and sea surface temperature, 1.5 km, at 
 British Crown copyright, the Met Office, CC BY-SA 4.0. The table made here is under the same licence."""
 import concurrent.futures as cf, datetime as dt, io, json, math, os, re, sys, threading, time, urllib.parse, urllib.request
 import h5py, numpy as np
+import parts
 S3 = 'https://met-office-%s-model-data.s3.eu-west-2.amazonaws.com/'; AIR, WAVE, SEA = S3 % 'atmospheric', S3 % 'nws-wave', S3 % 'nws-ocean'
 HERE = os.path.dirname(os.path.abspath(__file__)); PLACES = json.load(open(os.path.join(HERE, 'places.json'))); IDS = list(PLACES)
 NOW = dt.datetime.now(dt.timezone.utc); HDF = threading.Lock()  # the HDF5 library reads one file at a time; the downloads run side by side
@@ -128,3 +129,6 @@ if __name__ == '__main__':
             except Exception as e: out[name] = None; print(name, 'failed:', repr(e)[:300])
             print(name, round(time.time()-t0), 's')
     p = sys.argv[1]; os.makedirs(os.path.dirname(p) or '.', exist_ok=True); json.dump(out, open(p, 'w'), separators=(',', ':')); print(os.path.getsize(p)//1024, 'KB')
+    # one weather table for each part of the coast, with only its own places
+    inside = lambda i, b: b[0] <= PLACES[i][1] <= b[2] and b[1] <= PLACES[i][0] <= b[3]; few = {k: v for k, v in out.items() if k not in ('weather', 'waves', 'sea')}
+    parts.write(os.path.dirname(p) or '.', 'data', lambda name, part: {**few, 'weather': {**out['weather'], 'rows': {i: r for i, r in out['weather']['rows'].items() if inside(i, part['places'])}}})

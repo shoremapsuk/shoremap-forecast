@@ -4,21 +4,18 @@ Usage: currents.py out/currents.json [stand-in.nc]. The login comes from COPERNI
 import base64, datetime as dt, json, logging, os, sys
 from pathlib import Path
 import numpy as np
+import parts
 
 PRODUCT, DATASET = 'NWSHELF_ANALYSISFORECAST_PHY_004_013', 'cmems_mod_nws_phy-cur_anfc_1.5km-2D_PT1H-i'
-WEST, EAST, SOUTH, NORTH = -3.05, -1.60, 50.40, 50.82  # Lyme Regis to Highcliffe, and one reading further out
 CREDIT = 'Generated using E.U. Copernicus Marine Service Information; https://doi.org/10.48670/moi-00054'
 
 
-def fetch(start, end):
-    if not all(os.getenv('COPERNICUSMARINE_SERVICE_' + k) for k in ('USERNAME', 'PASSWORD')):
-        print('The Copernicus Marine login is not saved in this repository yet, so nothing was fetched.')
-        sys.exit(0)
+def fetch(start, end, box):
     logging.disable(logging.CRITICAL)  # the toolbox's own messages could mention the account
     import copernicusmarine as cm
     try:
-        return cm.open_dataset(dataset_id=DATASET, variables=['uo', 'vo'], minimum_longitude=WEST, maximum_longitude=EAST,
-                               minimum_latitude=SOUTH, maximum_latitude=NORTH, start_datetime=start, end_datetime=end).load()
+        return cm.open_dataset(dataset_id=DATASET, variables=['uo', 'vo'], minimum_longitude=box[0], maximum_longitude=box[2],
+                               minimum_latitude=box[1], maximum_latitude=box[3], start_datetime=start, end_datetime=end).load()
     except Exception as e:
         sys.exit(f'The currents could not be fetched ({type(e).__name__}).')  # only the kind of error, for the same reason
 
@@ -57,11 +54,18 @@ if __name__ == '__main__':
     now = dt.datetime.now(dt.timezone.utc)
     # from 23:00 the evening before, which is midnight in British Summer Time
     start = now.replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(hours=1)
-    if len(sys.argv) > 2:
-        import xarray
-        ds = xarray.open_dataset(sys.argv[2])
-    else:
-        ds = fetch(start.strftime('%Y-%m-%dT%H:%M:%S'), (start + dt.timedelta(days=8)).strftime('%Y-%m-%dT%H:%M:%S'))
     out = Path(sys.argv[1])
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(table(ds, now), separators=(',', ':')))
+    if not all(os.getenv('COPERNICUSMARINE_SERVICE_' + k) for k in ('USERNAME', 'PASSWORD')) and len(sys.argv) < 3:
+        print('The Copernicus Marine login is not saved in this repository yet, so nothing was fetched.')
+        sys.exit(0)
+
+    def make(name, part):
+        if len(sys.argv) > 2:
+            import xarray
+            b = part['currents']
+            ds = xarray.open_dataset(sys.argv[2]).sel(longitude=slice(b[0], b[2]), latitude=slice(b[1], b[3]))
+        else:
+            ds = fetch(start.strftime('%Y-%m-%dT%H:%M:%S'), (start + dt.timedelta(days=8)).strftime('%Y-%m-%dT%H:%M:%S'), part['currents'])
+        return table(ds, now)
+    parts.write(out.parent, 'currents', make)
+    out.write_text((out.parent / 'dorset.json').read_text())  # the address the website used before the map was split
