@@ -1,4 +1,4 @@
-# Forecast table for places on the Dorset coast
+# Forecast table for places on the Dorset and South Devon coast
 
 `forecast.json` on the `data` branch is free to reuse under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
