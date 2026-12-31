@@ -1,4 +1,4 @@
-# Tidal currents off the Dorset coast
+# Tidal currents off the Dorset and South Devon coast
 
 `currents.json` on the `currents` branch is generated using E.U. Copernicus Marine Service Information; https://doi.org/10.48670/moi-00054
 

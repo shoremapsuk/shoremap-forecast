@@ -1,4 +1,4 @@
-"""Makes currents.json: the forecast tidal currents off the Dorset coast, from last midnight to about a week ahead, one reading an hour.
+"""Makes currents.json: the forecast tidal currents off each part of the coast in parts.json, from last midnight to about a week ahead, one reading an hour.
 Source: Copernicus Marine NWSHELF_ANALYSISFORECAST_PHY_004_013 (surface currents, tides included, about 1.5 km apart).
 Usage: currents.py out/currents.json [stand-in.nc]. The login comes from COPERNICUSMARINE_SERVICE_USERNAME and COPERNICUSMARINE_SERVICE_PASSWORD, and is never printed."""
 import base64, datetime as dt, json, logging, os, sys
@@ -45,7 +45,7 @@ def table(ds, now):
             sys.exit(f'The currents do not look right ({why}), so the last good table stays.')
     pack = lambda a: base64.b64encode(np.round(a * 100).astype('<i2').tobytes()).decode()
     print(f'{len(cells)} sea points, {len(t)} times, {ahead:.1f} days ahead, fastest {speed.max() * 1.94384:.1f} knots')
-    return {'credit': CREDIT, 'changed': 'Cut to the Dorset coast and rounded to 1 cm/s', 'product': PRODUCT, 'dataset': DATASET,
+    return {'credit': CREDIT, 'changed': 'Cut to one part of the coast and rounded to 1 cm/s', 'product': PRODUCT, 'dataset': DATASET,
             'made': now.strftime('%Y-%m-%dT%H:%MZ'), 't0': int(t[0]), 'dt': int(round(step)), 'nt': len(t), 'lat0': lat[0], 'lon0': lon[0],
             'dlat': dlat, 'dlon': dlon, 'nx': len(lon), 'ny': len(lat), 'scale': .01, 'cells': cells.tolist(), 'uo': pack(u), 'vo': pack(v)}
 

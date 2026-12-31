@@ -1,4 +1,4 @@
-"""Makes wind.json: the forecast wind and rain over the Dorset coast, sea and land, for the wind map, wind shelter and rain map.
+"""Makes wind.json: the forecast wind and rain over each part of the coast in parts.json, sea and land, for the wind map, wind shelter and rain map.
 Run: pip install h5py numpy ; python3 wind.py out/wind.json     No account or key needed.
 
 Source: the Met Office's free UK 2 km model, 10 m above the ground. Three runs are laid over each other: the newest long run (03:00 or 15:00, 3-hourly to 5 days), the newest full run (about 2 days, hourly) and the newest hourly run (the next 12 hours).
@@ -133,7 +133,7 @@ def table(pool, name):
     signed = lambda a: base64.b64encode(np.clip(np.round(a / STEP), -127, 127).astype('i1').tobytes()).decode()
     print(f'{len(T)} times to {(T[-1] - NOW.timestamp()) / 86400:.1f} days, {len(LON)} x {len(LAT)} readings, fastest {top * 1.94384:.0f} knots, runs', *(f'{r:%d %H:%M}' for r, _ in runs))
     return {'credit': 'British Crown copyright, the Met Office, licensed under CC BY-SA 4.0', 'licence': 'https://creativecommons.org/licenses/by-sa/4.0/',
-            'changed': 'Cut to the Dorset coast, blended onto an even grid and rounded', 'status': 'Experimental. Not for navigation or safety decisions.', 'made': int(NOW.timestamp()), 'run': int(runs[2][0].timestamp()),
+            'changed': 'Cut to one part of the coast, blended onto an even grid and rounded', 'status': 'Experimental. Not for navigation or safety decisions.', 'made': int(NOW.timestamp()), 'run': int(runs[2][0].timestamp()),
             't': T, 'lat0': float(LAT[0]), 'lon0': float(LON[0]), 'dlat': DLAT, 'dlon': DLON, 'nx': len(LON), 'ny': len(LAT), 'scale': STEP,
             'u': signed(U), 'v': signed(V), 'gust': base64.b64encode(np.clip(np.round(G / STEP), 0, 255).astype('u1').tobytes()).decode(), **({'rain': wet} if wet else {})}
 
