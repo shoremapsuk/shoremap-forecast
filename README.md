@@ -10,4 +10,4 @@ Tidal currents are made by a second job and have their own terms: see [CURRENTS-
 
 `wind.json` on the `wind` branch is the forecast wind and rain over the Dorset coast, sea and land, under the same licence and credit. Changed: cut to this coast, blended onto an even grid and rounded.
 
-Each table is also made for each part of the coast, as `<part>.json` on the same branch, under the same licence and credit. The parts and their edges are in `parts.json`. `west` and `east` are a trial.
+Each table is also made for each part of the coast, as `<part>.json` on the same branch, under the same licence and credit. The parts and their edges are in `parts.json`.
