@@ -1,5 +1,4 @@
-"""The parts of the coast (parts.json: west, south, east, north for each table) and one table for each of them.
-"west" and "east" are today's map cut in two, to try the switch between parts. Take them out once that is done."""
+"""The parts of the coast (parts.json: west, south, east, north for each table) and one table for each of them."""
 import json, os, urllib.request
 from pathlib import Path
 PARTS = json.load(open(Path(__file__).resolve().parent/'parts.json'))
